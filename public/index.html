@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>MedEyes — Ophthalmology EHR (Demo)</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     /* Print stylesheet: make a clean prescription sheet */
     @media print {
@@ -13,108 +14,332 @@
       #print-area { position: absolute; left: 0; top: 0; width: 100%; }
       .no-print { display: none !important; }
     }
+    .sticky-nav { position: sticky; top: 1rem; }
   </style>
 </head>
 <body class="bg-gray-100 text-gray-800">
-  <div class="max-w-6xl mx-auto p-4 grid grid-cols-12 gap-4">
-    <!-- Left panel: patient + consultation form -->
-    <div class="col-span-5">
-      <div class="bg-white shadow rounded p-4">
-        <div class="mb-3">
-          <label class="block text-sm font-medium">Patient</label>
-          <select id="patient-select" class="mt-1 block w-full rounded border-gray-300"></select>
-        </div>
+  <div class="min-h-screen flex">
+    <!-- Left navigation -->
+    <nav class="w-64 bg-white border-r p-4 sticky-nav">
+      <div class="text-xl font-bold mb-4">MedEyes</div>
+      <ul class="space-y-2">
+        <li><button class="tab-btn w-full text-left px-3 py-2 rounded hover:bg-gray-100" data-tab="dashboard">Dashboard</button></li>
+        <li><button class="tab-btn w-full text-left px-3 py-2 rounded hover:bg-gray-100" data-tab="agenda">Agenda</button></li>
+        <li><button class="tab-btn w-full text-left px-3 py-2 rounded hover:bg-gray-100" data-tab="patients">Patients</button></li>
+        <li><button class="tab-btn w-full text-left px-3 py-2 rounded hover:bg-gray-100" data-tab="financials">Financials</button></li>
+        <li><button class="tab-btn w-full text-left px-3 py-2 rounded hover:bg-gray-100" data-tab="prontuario">Prontuário</button></li>
+      </ul>
+    </nav>
 
-        <div id="patient-card" class="mb-4 p-3 border rounded bg-gray-50">
-          <div id="patient-name" class="text-lg font-semibold">Select a patient</div>
-          <div id="patient-meta" class="text-sm text-gray-600"></div>
-        </div>
-
-        <form id="consultation-form" class="space-y-3">
-          <div>
-            <label class="block text-sm">Anamnese</label>
-            <textarea id="anamnese" class="mt-1 w-full border rounded p-2" rows="3"></textarea>
+    <!-- Main content -->
+    <main class="flex-1 p-6">
+      <!-- Dashboard -->
+      <section id="dashboard" class="tab hidden">
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-white p-4 rounded shadow">
+            <div class="font-semibold">Appointments Status Breakdown (Today)</div>
+            <canvas id="chart-daily" height="150"></canvas>
           </div>
+          <div class="bg-white p-4 rounded shadow">
+            <div class="font-semibold">Weekly Volume (Completed)</div>
+            <canvas id="chart-weekly" height="150"></canvas>
+          </div>
+        </div>
+      </section>
 
-          <div>
-            <label class="block text-sm">Refraction</label>
-            <div class="grid grid-cols-2 gap-2">
-              <!-- OD -->
-              <div class="p-2 border rounded bg-white">
-                <div class="font-medium">OD</div>
-                <label class="text-xs">Esférico</label>
-                <input id="od-esf" type="number" step="0.25" class="w-full border rounded p-1" />
-                <label class="text-xs">Cilíndrico</label>
-                <input id="od-cil" type="number" step="0.25" class="w-full border rounded p-1" />
-                <label class="text-xs">Eixo</label>
-                <input id="od-eixo" type="number" min="0" max="180" class="w-full border rounded p-1" />
-                <label class="text-xs">Adição</label>
-                <input id="od-ad" type="number" step="0.25" class="w-full border rounded p-1" />
-                <label class="text-xs">Acuidade</label>
-                <input id="od-acu" type="text" class="w-full border rounded p-1" />
+      <!-- Agenda -->
+      <section id="agenda" class="tab hidden">
+        <div class="bg-white p-4 rounded shadow">
+          <div class="flex justify-between items-center mb-4">
+            <div class="font-semibold">Today's Agenda</div>
+            <div>
+              <input id="agenda-date" type="date" class="border rounded p-2" />
+            </div>
+          </div>
+          <div id="agenda-list" class="space-y-3 max-h-[70vh] overflow-auto"></div>
+        </div>
+      </section>
+
+      <!-- Patients -->
+      <section id="patients" class="tab hidden">
+        <div class="bg-white p-4 rounded shadow grid grid-cols-3 gap-4">
+          <div class="col-span-1">
+            <input id="patient-search" placeholder="Search patients..." class="w-full border rounded p-2 mb-2" />
+            <div id="patient-list" class="space-y-2 max-h-[70vh] overflow-auto"></div>
+          </div>
+          <div class="col-span-2" id="patient-profile">
+            <div class="text-sm text-gray-600">Select a patient to view profile</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Financials -->
+      <section id="financials" class="tab hidden">
+        <div class="bg-white p-4 rounded shadow">
+          <div class="font-semibold mb-3">Pending Receipts</div>
+          <div id="financial-list" class="space-y-2 max-h-[70vh] overflow-auto"></div>
+        </div>
+      </section>
+
+      <!-- Prontuário (original form) -->
+      <section id="prontuario" class="tab hidden">
+        <div class="max-w-6xl mx-auto p-4 grid grid-cols-12 gap-4">
+          <!-- Left panel: patient + consultation form -->
+          <div class="col-span-5">
+            <div class="bg-white shadow rounded p-4">
+              <div class="mb-3">
+                <label class="block text-sm font-medium">Patient</label>
+                <select id="patient-select" class="mt-1 block w-full rounded border-gray-300"></select>
               </div>
-              <!-- OE -->
-              <div class="p-2 border rounded bg-white">
-                <div class="font-medium">OE</div>
-                <label class="text-xs">Esférico</label>
-                <input id="oe-esf" type="number" step="0.25" class="w-full border rounded p-1" />
-                <label class="text-xs">Cilíndrico</label>
-                <input id="oe-cil" type="number" step="0.25" class="w-full border rounded p-1" />
-                <label class="text-xs">Eixo</label>
-                <input id="oe-eixo" type="number" min="0" max="180" class="w-full border rounded p-1" />
-                <label class="text-xs">Adição</label>
-                <input id="oe-ad" type="number" step="0.25" class="w-full border rounded p-1" />
-                <label class="text-xs">Acuidade</label>
-                <input id="oe-acu" type="text" class="w-full border rounded p-1" />
+
+              <div id="patient-card" class="mb-4 p-3 border rounded bg-gray-50">
+                <div id="patient-name" class="text-lg font-semibold">Select a patient</div>
+                <div id="patient-meta" class="text-sm text-gray-600"></div>
               </div>
+
+              <form id="consultation-form" class="space-y-3">
+                <div>
+                  <label class="block text-sm">Anamnese</label>
+                  <textarea id="anamnese" class="mt-1 w-full border rounded p-2" rows="3"></textarea>
+                </div>
+
+                <div>
+                  <label class="block text-sm">Refraction</label>
+                  <div class="grid grid-cols-2 gap-2">
+                    <!-- OD -->
+                    <div class="p-2 border rounded bg-white">
+                      <div class="font-medium">OD</div>
+                      <label class="text-xs">Esférico</label>
+                      <input id="od-esf" type="number" step="0.25" class="w-full border rounded p-1" />
+                      <label class="text-xs">Cilíndrico</label>
+                      <input id="od-cil" type="number" step="0.25" class="w-full border rounded p-1" />
+                      <label class="text-xs">Eixo</label>
+                      <input id="od-eixo" type="number" min="0" max="180" class="w-full border rounded p-1" />
+                      <label class="text-xs">Adição</label>
+                      <input id="od-ad" type="number" step="0.25" class="w-full border rounded p-1" />
+                      <label class="text-xs">Acuidade</label>
+                      <input id="od-acu" type="text" class="w-full border rounded p-1" />
+                    </div>
+                    <!-- OE -->
+                    <div class="p-2 border rounded bg-white">
+                      <div class="font-medium">OE</div>
+                      <label class="text-xs">Esférico</label>
+                      <input id="oe-esf" type="number" step="0.25" class="w-full border rounded p-1" />
+                      <label class="text-xs">Cilíndrico</label>
+                      <input id="oe-cil" type="number" step="0.25" class="w-full border rounded p-1" />
+                      <label class="text-xs">Eixo</label>
+                      <input id="oe-eixo" type="number" min="0" max="180" class="w-full border rounded p-1" />
+                      <label class="text-xs">Adição</label>
+                      <input id="oe-ad" type="number" step="0.25" class="w-full border rounded p-1" />
+                      <label class="text-xs">Acuidade</label>
+                      <input id="oe-acu" type="text" class="w-full border rounded p-1" />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-sm">Intraocular Pressure (PIO)</label>
+                  <div class="grid grid-cols-2 gap-2">
+                    <input id="pio-od" type="number" min="0" max="100" placeholder="PIO OD" class="w-full border rounded p-1" />
+                    <input id="pio-oe" type="number" min="0" max="100" placeholder="PIO OE" class="w-full border rounded p-1" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-sm">Biomicroscopia</label>
+                  <select id="biomic" class="mt-1 w-full border rounded p-2">
+                    <option value="">Select...</option>
+                    <option>Normal</option>
+                    <option>Alteração anterior</option>
+                    <option>Alteração posterior</option>
+                  </select>
+                </div>
+
+                <div class="flex items-center space-x-2">
+                  <button id="save-print" type="button" class="bg-blue-600 text-white px-4 py-2 rounded no-print">Save & Print</button>
+                  <div id="status" class="text-sm text-gray-600"></div>
+                </div>
+              </form>
+            </div>
+
+            <!-- Hidden printable area -->
+            <div id="print-area" class="mt-4 bg-white p-4 rounded shadow">
+              <div class="text-xl font-bold">Prescription / Consultation</div>
+              <div id="print-content" class="mt-2 text-sm"></div>
             </div>
           </div>
 
-          <div>
-            <label class="block text-sm">Intraocular Pressure (PIO)</label>
-            <div class="grid grid-cols-2 gap-2">
-              <input id="pio-od" type="number" min="0" max="100" placeholder="PIO OD" class="w-full border rounded p-1" />
-              <input id="pio-oe" type="number" min="0" max="100" placeholder="PIO OE" class="w-full border rounded p-1" />
+          <!-- Right panel: timeline -->
+          <div class="col-span-7">
+            <div class="bg-white shadow rounded p-4">
+              <div class="font-semibold mb-3">Consultation Timeline</div>
+              <div id="timeline" class="space-y-3 max-h-[70vh] overflow-auto"></div>
             </div>
           </div>
-
-          <div>
-            <label class="block text-sm">Biomicroscopia</label>
-            <select id="biomic" class="mt-1 w-full border rounded p-2">
-              <option value="">Select...</option>
-              <option>Normal</option>
-              <option>Alteração anterior</option>
-              <option>Alteração posterior</option>
-            </select>
-          </div>
-
-          <div class="flex items-center space-x-2">
-            <button id="save-print" type="button" class="bg-blue-600 text-white px-4 py-2 rounded no-print">Save & Print</button>
-            <div id="status" class="text-sm text-gray-600"></div>
-          </div>
-        </form>
-      </div>
-
-      <!-- Hidden printable area -->
-      <div id="print-area" class="mt-4 bg-white p-4 rounded shadow">
-        <div class="text-xl font-bold">Prescription / Consultation</div>
-        <div id="print-content" class="mt-2 text-sm"></div>
-      </div>
-    </div>
-
-    <!-- Right panel: timeline -->
-    <div class="col-span-7">
-      <div class="bg-white shadow rounded p-4">
-        <div class="font-semibold mb-3">Consultation Timeline</div>
-        <div id="timeline" class="space-y-3 max-h-[70vh] overflow-auto"></div>
-      </div>
-    </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script>
     const apiBase = '/api';
+    // Simple tab system
+    document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', e => {
+      const tab = e.currentTarget.dataset.tab;
+      document.querySelectorAll('.tab').forEach(s => s.classList.add('hidden'));
+      document.getElementById(tab).classList.remove('hidden');
+    }));
+    // Show dashboard by default
+    document.querySelector('[data-tab="dashboard"]').click();
 
-    async function fetchPatients() {
+    // -------- Dashboard charts --------
+    let chartDaily, chartWeekly;
+    async function loadDashboard() {
+      const dRes = await fetch(`${apiBase}/analytics/daily`);
+      const d = await dRes.json();
+      const dailyLabels = Object.keys(d.by_status);
+      const dailyData = Object.values(d.by_status);
+      const ctx = document.getElementById('chart-daily').getContext('2d');
+      if (chartDaily) chartDaily.destroy();
+      chartDaily = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: dailyLabels,
+          datasets: [{ label: 'Count', data: dailyData, backgroundColor: 'rgba(59,130,246,0.6)' }]
+        }
+      });
+
+      const wRes = await fetch(`${apiBase}/analytics/weekly`);
+      const w = await wRes.json();
+      const wl = w.map(x => x.date);
+      const wd = w.map(x => x.completed);
+      const ctx2 = document.getElementById('chart-weekly').getContext('2d');
+      if (chartWeekly) chartWeekly.destroy();
+      chartWeekly = new Chart(ctx2, {
+        type: 'line',
+        data: { labels: wl, datasets:[{ label: 'Completed', data: wd, borderColor: 'rgba(34,197,94,0.8)', fill:false }]}
+      });
+    }
+
+    // -------- Agenda --------
+    async function loadAgenda(date=null) {
+      const d = date || document.getElementById('agenda-date').value || new Date().toISOString().substr(0,10);
+      const res = await fetch(`${apiBase}/appointments?date=${d}`);
+      const items = await res.json();
+      const container = document.getElementById('agenda-list');
+      container.innerHTML = '';
+      items.forEach(a => {
+        const el = document.createElement('div');
+        el.className = 'p-3 border rounded flex justify-between items-center';
+        el.innerHTML = `
+          <div>
+            <div class="font-medium">${a.patient_id} — ${new Date(a.scheduled_time).toLocaleTimeString()}</div>
+            <div class="text-sm text-gray-600">${a.payment_type || ''} • ${a.type}</div>
+          </div>
+          <div class="space-x-2">
+            <span class="px-2 py-1 rounded text-sm" style="background:${statusColor(a.status)}">${a.status}</span>
+            <button class="start-btn bg-green-600 text-white px-3 py-1 rounded" data-id="${a.id}" data-patient="${a.patient_id}">Start</button>
+          </div>
+        `;
+        container.appendChild(el);
+      });
+      document.querySelectorAll('.start-btn').forEach(btn => btn.addEventListener('click', e => {
+        const id = e.currentTarget.dataset.id;
+        const pid = e.currentTarget.dataset.patient;
+        startConsultation(id, pid);
+      }));
+    }
+
+    function statusColor(s) {
+      switch(s){
+        case 'Agendado': return '#fde68a';
+        case 'Cancelado': return '#fecaca';
+        case 'Aguardando': return '#bfdbfe';
+        case 'Em Atendimento': return '#bbf7d0';
+        case 'Concluído': return '#e9d5ff';
+        default: return '#e5e7eb';
+      }
+    }
+
+    async function startConsultation(appointmentId, patientId) {
+      // mark appointment started then switch to prontuario and load patient
+      await fetch(`${apiBase}/appointments/${appointmentId}/start`, { method: 'POST' });
+      // open prontuario tab
+      document.querySelector('[data-tab="prontuario"]').click();
+      await fetchPatients();
+      document.getElementById('patient-select').value = patientId;
+      renderPatientCardFromSelect();
+    }
+
+    document.getElementById('agenda-date').addEventListener('change', e => loadAgenda(e.target.value));
+
+    // -------- Patients CRM --------
+    let patientSearchTimeout = null;
+    document.getElementById('patient-search').addEventListener('input', e => {
+      clearTimeout(patientSearchTimeout);
+      patientSearchTimeout = setTimeout(() => searchPatients(e.target.value), 300);
+    });
+
+    async function searchPatients(q=''){
+      const res = await fetch(`${apiBase}/patients/search?q=${encodeURIComponent(q)}`);
+      const list = await res.json();
+      const container = document.getElementById('patient-list');
+      container.innerHTML = '';
+      list.forEach(p => {
+        const el = document.createElement('div');
+        el.className = 'p-2 border rounded hover:bg-gray-50 cursor-pointer';
+        el.textContent = `${p.name} ${p.birth_date||''}`;
+        el.addEventListener('click', () => loadPatientProfile(p.id));
+        container.appendChild(el);
+      });
+    }
+
+    async function loadPatientProfile(id){
+      const res = await fetch(`${apiBase}/patients/${id}/profile`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const p = data.patient;
+      let html = `<div class="bg-white p-4 rounded shadow">
+        <div class="font-semibold text-lg">${p.name}</div>
+        <div class="text-sm text-gray-600">CPF: ${p.cpf||''} • ${p.birth_date||''}</div>
+        <div class="mt-3"><strong>Alerts:</strong> ${p.alerts || '-'}</div>
+        <div class="mt-3"><strong>Upcoming Appointments:</strong></div>`;
+      html += `<div class="mt-2">${data.appointments.map(a=>`<div>${new Date(a.scheduled_time).toLocaleString()} — ${a.status}</div>`).join('')}</div>`;
+      html += `<div class="mt-3"><strong>Consultations:</strong></div>`;
+      html += `<div class="mt-2">${data.consultations.map(c=>`<div>${new Date(c.date).toLocaleString()} — ${c.anamnese||''}</div>`).join('')}</div>`;
+      html += `</div>`;
+      document.getElementById('patient-profile').innerHTML = html;
+    }
+
+    // -------- Financials --------
+    async function loadFinancials(){
+      const res = await fetch(`${apiBase}/financials/pending`);
+      const rows = await res.json();
+      const container = document.getElementById('financial-list');
+      container.innerHTML = '';
+      rows.forEach(r => {
+        const el = document.createElement('div');
+        el.className = 'p-3 border rounded flex justify-between items-center';
+        el.innerHTML = `
+          <div>
+            <div class="font-medium">${r.description} — R$ ${r.amount.toFixed(2)}</div>
+            <div class="text-sm text-gray-600">Due: ${r.due_date || '-'}</div>
+          </div>
+          <div>
+            <button class="mark-paid bg-blue-600 text-white px-3 py-1 rounded" data-id="${r.id}">Mark as Paid</button>
+          </div>
+        `;
+        container.appendChild(el);
+      });
+      document.querySelectorAll('.mark-paid').forEach(b => b.addEventListener('click', async e => {
+        const id = e.currentTarget.dataset.id;
+        await fetch(`${apiBase}/financials/${id}/pay`, { method: 'PATCH' });
+        loadFinancials();
+      }));
+    }
+
+    // -------- Prontuário (existing) functions --------
+    async function fetchPatients(){
       const res = await fetch(`${apiBase}/patients`);
       const data = await res.json();
       const sel = document.getElementById('patient-select');
@@ -125,17 +350,21 @@
         opt.textContent = `${p.name} ${p.birth_date ? '('+p.birth_date+')' : ''}`;
         sel.appendChild(opt);
       });
-      sel.addEventListener('change', () => loadHistory(sel.value));
+      sel.addEventListener('change', renderPatientCardFromSelect);
       if (data.length) {
         sel.value = data[0].id;
-        renderPatientCard(data[0]);
+        renderPatientCardFromSelect();
         loadHistory(data[0].id);
       }
     }
 
-    function renderPatientCard(p) {
-      document.getElementById('patient-name').textContent = p.name;
-      document.getElementById('patient-meta').textContent = `CPF: ${p.cpf || '-'} • Birth: ${p.birth_date || '-'} `;
+    function renderPatientCardFromSelect(){
+      const sel = document.getElementById('patient-select');
+      const id = sel.value;
+      const opt = sel.options[sel.selectedIndex];
+      document.getElementById('patient-name').textContent = opt.textContent;
+      document.getElementById('patient-meta').textContent = `ID: ${id}`;
+      loadHistory(id);
     }
 
     async function loadHistory(patientId) {
@@ -262,8 +491,14 @@
       }
     });
 
-    // Initialize
-    fetchPatients();
+    // Init app
+    (async function init(){
+      await fetchPatients();
+      loadDashboard();
+      loadAgenda();
+      searchPatients();
+      loadFinancials();
+    })();
   </script>
 </body>
 </html>
