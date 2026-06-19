@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MedEyes — Ophthalmology EHR (Demo)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Print stylesheet: make a clean prescription sheet */
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area { position: absolute; left: 0; top: 0; width: 100%; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+  <div class="max-w-6xl mx-auto p-4 grid grid-cols-12 gap-4">
+    <!-- Left panel: patient + consultation form -->
+    <div class="col-span-5">
+      <div class="bg-white shadow rounded p-4">
+        <div class="mb-3">
+          <label class="block text-sm font-medium">Patient</label>
+          <select id="patient-select" class="mt-1 block w-full rounded border-gray-300"></select>
+        </div>
+
+        <div id="patient-card" class="mb-4 p-3 border rounded bg-gray-50">
+          <div id="patient-name" class="text-lg font-semibold">Select a patient</div>
+          <div id="patient-meta" class="text-sm text-gray-600"></div>
+        </div>
+
+        <form id="consultation-form" class="space-y-3">
+          <div>
+            <label class="block text-sm">Anamnese</label>
+            <textarea id="anamnese" class="mt-1 w-full border rounded p-2" rows="3"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-sm">Refraction</label>
+            <div class="grid grid-cols-2 gap-2">
+              <!-- OD -->
+              <div class="p-2 border rounded bg-white">
+                <div class="font-medium">OD</div>
+                <label class="text-xs">Esférico</label>
+                <input id="od-esf" type="number" step="0.25" class="w-full border rounded p-1" />
+                <label class="text-xs">Cilíndrico</label>
+                <input id="od-cil" type="number" step="0.25" class="w-full border rounded p-1" />
+                <label class="text-xs">Eixo</label>
+                <input id="od-eixo" type="number" min="0" max="180" class="w-full border rounded p-1" />
+                <label class="text-xs">Adição</label>
+                <input id="od-ad" type="number" step="0.25" class="w-full border rounded p-1" />
+                <label class="text-xs">Acuidade</label>
+                <input id="od-acu" type="text" class="w-full border rounded p-1" />
+              </div>
+              <!-- OE -->
+              <div class="p-2 border rounded bg-white">
+                <div class="font-medium">OE</div>
+                <label class="text-xs">Esférico</label>
+                <input id="oe-esf" type="number" step="0.25" class="w-full border rounded p-1" />
+                <label class="text-xs">Cilíndrico</label>
+                <input id="oe-cil" type="number" step="0.25" class="w-full border rounded p-1" />
+                <label class="text-xs">Eixo</label>
+                <input id="oe-eixo" type="number" min="0" max="180" class="w-full border rounded p-1" />
+                <label class="text-xs">Adição</label>
+                <input id="oe-ad" type="number" step="0.25" class="w-full border rounded p-1" />
+                <label class="text-xs">Acuidade</label>
+                <input id="oe-acu" type="text" class="w-full border rounded p-1" />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-sm">Intraocular Pressure (PIO)</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="pio-od" type="number" min="0" max="100" placeholder="PIO OD" class="w-full border rounded p-1" />
+              <input id="pio-oe" type="number" min="0" max="100" placeholder="PIO OE" class="w-full border rounded p-1" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-sm">Biomicroscopia</label>
+            <select id="biomic" class="mt-1 w-full border rounded p-2">
+              <option value="">Select...</option>
+              <option>Normal</option>
+              <option>Alteração anterior</option>
+              <option>Alteração posterior</option>
+            </select>
+          </div>
+
+          <div class="flex items-center space-x-2">
+            <button id="save-print" type="button" class="bg-blue-600 text-white px-4 py-2 rounded no-print">Save & Print</button>
+            <div id="status" class="text-sm text-gray-600"></div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Hidden printable area -->
+      <div id="print-area" class="mt-4 bg-white p-4 rounded shadow">
+        <div class="text-xl font-bold">Prescription / Consultation</div>
+        <div id="print-content" class="mt-2 text-sm"></div>
+      </div>
+    </div>
+
+    <!-- Right panel: timeline -->
+    <div class="col-span-7">
+      <div class="bg-white shadow rounded p-4">
+        <div class="font-semibold mb-3">Consultation Timeline</div>
+        <div id="timeline" class="space-y-3 max-h-[70vh] overflow-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const apiBase = '/api';
+
+    async function fetchPatients() {
+      const res = await fetch(`${apiBase}/patients`);
+      const data = await res.json();
+      const sel = document.getElementById('patient-select');
+      sel.innerHTML = '';
+      data.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = `${p.name} ${p.birth_date ? '('+p.birth_date+')' : ''}`;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener('change', () => loadHistory(sel.value));
+      if (data.length) {
+        sel.value = data[0].id;
+        renderPatientCard(data[0]);
+        loadHistory(data[0].id);
+      }
+    }
+
+    function renderPatientCard(p) {
+      document.getElementById('patient-name').textContent = p.name;
+      document.getElementById('patient-meta').textContent = `CPF: ${p.cpf || '-'} • Birth: ${p.birth_date || '-'} `;
+    }
+
+    async function loadHistory(patientId) {
+      try {
+        const res = await fetch(`${apiBase}/patients/${patientId}/history`);
+        if (!res.ok) throw new Error('Failed to load history');
+        const items = await res.json();
+        renderTimeline(items);
+      } catch (err) {
+        document.getElementById('timeline').innerHTML = `<div class="text-red-500">${err.message}</div>`;
+      }
+    }
+
+    function renderTimeline(items) {
+      const container = document.getElementById('timeline');
+      container.innerHTML = '';
+      items.forEach(it => {
+        const el = document.createElement('div');
+        el.className = 'p-3 border rounded hover:bg-gray-50';
+        const date = new Date(it.date).toLocaleString();
+        el.innerHTML = `
+          <div class="flex justify-between items-center">
+            <div class="font-medium">${date}</div>
+            <div class="text-sm text-gray-600">${it.biomicroscopia || ''}</div>
+          </div>
+          <div class="text-sm mt-1">${it.anamnese ? it.anamnese.substring(0,120) : ''}</div>
+        `;
+        el.addEventListener('click', () => populateFormFromHistory(it));
+        container.appendChild(el);
+      });
+    }
+
+    function populateFormFromHistory(it) {
+      document.getElementById('anamnese').value = it.anamnese || '';
+      document.getElementById('biomic').value = it.biomicroscopia || '';
+      // fill refractions if present
+      if (it.refractions) {
+        it.refractions.forEach(r => {
+          const side = r.eye_side === 'OD' ? 'od' : 'oe';
+          document.getElementById(`${side}-esf`).value = r.esferico ?? '';
+          document.getElementById(`${side}-cil`).value = r.cilindrico ?? '';
+          document.getElementById(`${side}-eixo`).value = r.eixo ?? '';
+          document.getElementById(`${side}-ad`).value = r.adicao ?? '';
+          document.getElementById(`${side}-acu`).value = r.acuidade ?? '';
+        });
+      }
+      if (it.pio) {
+        document.getElementById('pio-od').value = it.pio.pio_od ?? '';
+        document.getElementById('pio-oe').value = it.pio.pio_oe ?? '';
+      }
+    }
+
+    function gatherForm() {
+      const patient_id = parseInt(document.getElementById('patient-select').value, 10);
+      const payload = {
+        patient_id,
+        anamnese: document.getElementById('anamnese').value,
+        biomicroscopia: document.getElementById('biomic').value,
+        refractions: [
+          {
+            eye_side: 'OD',
+            esferico: parseFloatOrNull('od-esf'),
+            cilindrico: parseFloatOrNull('od-cil'),
+            eixo: parseIntOrNull('od-eixo'),
+            adicao: parseFloatOrNull('od-ad'),
+            acuidade: document.getElementById('od-acu').value || null,
+          },
+          {
+            eye_side: 'OE',
+            esferico: parseFloatOrNull('oe-esf'),
+            cilindrico: parseFloatOrNull('oe-cil'),
+            eixo: parseIntOrNull('oe-eixo'),
+            adicao: parseFloatOrNull('oe-ad'),
+            acuidade: document.getElementById('oe-acu').value || null,
+          }
+        ],
+        pio: {
+          pio_od: parseIntOrNull('pio-od'),
+          pio_oe: parseIntOrNull('pio-oe'),
+        }
+      };
+      // remove empty refraction objects (all null)
+      payload.refractions = payload.refractions.filter(r => Object.values(r).some(v => v !== null && v !== ''));
+      return payload;
+    }
+
+    function parseFloatOrNull(id) {
+      const v = document.getElementById(id).value;
+      return v === '' ? null : parseFloat(v);
+    }
+    function parseIntOrNull(id) {
+      const v = document.getElementById(id).value;
+      return v === '' ? null : parseInt(v, 10);
+    }
+
+    document.getElementById('save-print').addEventListener('click', async () => {
+      const payload = gatherForm();
+      const statusEl = document.getElementById('status');
+      statusEl.textContent = 'Saving...';
+      try {
+        const res = await fetch(`${apiBase}/consultations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Save failed');
+        const saved = await res.json();
+        statusEl.textContent = 'Saved';
+        // update timeline
+        loadHistory(payload.patient_id);
+        // prepare printable content
+        document.getElementById('print-content').innerHTML = `
+          <div><strong>Patient ID:</strong> ${payload.patient_id}</div>
+          <div><strong>Date:</strong> ${new Date(saved.date).toLocaleString()}</div>
+          <div><strong>Anamnese:</strong><div>${saved.anamnese || ''}</div></div>
+          <div><strong>Biomicroscopia:</strong> ${saved.biomicroscopia || ''}</div>
+          <div><strong>Refractions:</strong>${saved.refractions.map(r => `<div>${r.eye_side}: ${r.esferico||''} / ${r.cilindrico||''} x ${r.eixo||''} +${r.adicao||''} (${r.acuidade||''})</div>`).join('')}</div>
+          <div><strong>PIO:</strong> OD ${saved.pio?.pio_od || ''} — OE ${saved.pio?.pio_oe || ''}</div>
+        `;
+        // print after a short delay to ensure render
+        setTimeout(() => window.print(), 300);
+      } catch (err) {
+        statusEl.textContent = err.message;
+      }
+    });
+
+    // Initialize
+    fetchPatients();
+  </script>
+</body>
+</html>
